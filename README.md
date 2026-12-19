@@ -26,34 +26,52 @@ Six Cordes est une application web gratuite, dans l'esprit de Duolingo, pour app
 
 ### 📚 Apprendre : le parcours
 
-Un chemin de **33 leçons réparties en 8 unités**. Chaque leçon se débloque quand la précédente est terminée.
+Un chemin de **42 leçons réparties en 11 unités**. Chaque leçon se débloque quand la précédente est terminée.
 
 | Unité | Contenu |
 | --- | --- |
 | 1 | Les cordes à vide (Mi La Ré Sol Si Mi) |
 | 2 à 7 | Chaque corde, de la case 0 à la case 12 |
 | 8 | Tout le manche : cordes graves, cordes aiguës, puis le manche entier |
+| 9 | Haut du manche : les cases 12 à 15, puis tout le manche de 0 à 15 |
+| 10 | Repères avancés : toutes les positions d'une note, octaves, intervalles et degrés |
+| 11 | Expert : tout le manche sans numéros de cases, puis sans aucun repère, puis contre la montre |
 
-Deux types de questions, sur un manche vu de dessus :
+Les questions, sur un manche vu de dessus :
 
 - **« Quelle est cette note ? »** : une case est mise en évidence, tu choisis la bonne note parmi 4 propositions, ou parmi les 12 notes dans les leçons avancées.
 - **« Touche la bonne case »** : tu touches directement sur le manche l'endroit où se trouve la note demandée.
+- **« Touche tous les Sol »** : tu sélectionnes toutes les positions d'une note dans une plage de cases (un toucher ajoute, un second retire). À la correction, les bonnes positions sont en vert, les erreurs en rouge et les oubliées en pointillés.
+- **Octaves** : une case est marquée, tu touches la même note une octave plus haut.
+- **Intervalles sur le manche** : une fondamentale est marquée, tu touches la tierce, la quarte, la quinte ou l'octave demandée.
+- **Degrés** : « Quelle est la tierce majeure de Ré ? ». La réponse est affichée avec la bonne orthographe (Fa♯, et non Sol♭).
+
+Les leçons expertes masquent les numéros de cases, puis les noms des cordes. La leçon « Contre-la-montre » donne 6 secondes par question : à zéro, la question compte comme fausse et elle est reposée.
 
 Côté jeu :
 
-- **XP** : 10 par leçon, +5 si tu ne fais aucune faute.
+- **XP** : 10 par leçon, +5 si tu ne fais aucune faute, +5 en contre-la-montre si tu réponds toujours à temps.
 - **Étoiles** : 1 à 3 selon ta précision au premier essai.
 - **Série de jours** 🔥 et **objectif quotidien** réglable.
 - **Révision automatique** : les questions ratées sont reposées en fin de leçon.
 - **Entraînement libre** : tu choisis les cordes, les cases et le type de question.
 
+### ⏩ Guitaristes confirmés : sauter les parties simples
+
+- **Test de niveau** : au premier lancement, une carte « Tu joues déjà de la guitare ? » te propose « Je débute » ou « Test de niveau ». Le test commence à l'unité « Corde de La ». Il passe à l'unité suivante après 4 bonnes réponses d'affilée et s'arrête après 2 erreurs dans une même unité. Toutes les unités réussies sont débloquées, et l'application t'indique où commencer. Tu peux le refaire depuis le Profil.
+- **Test de passage** : sur chaque unité verrouillée, le bouton « Passer à cette unité » lance 12 questions tirées de l'unité visée et des unités précédentes non terminées. Tu as **3 vies** : chaque erreur en coûte une, et la question n'est pas reposée. Si tu réussis, les leçons précédentes sont validées et tu gagnes 20 XP. Sinon, tu peux réessayer quand tu veux.
+- Une leçon passée par un test affiche une coche sans étoile. Tu peux la rejouer pour gagner des étoiles.
+
 ### 👂 Oreille
 
-Trois séries de leçons à l'écoute. Chaque série se débloque indépendamment des autres.
+Quatre séries de leçons à l'écoute. Chaque série se débloque indépendamment des autres.
 
 - **Notes** : un Do de référence est joué, puis tu reconnais la note qui suit. On commence par Do, Mi et Sol, puis les notes naturelles, puis les 12 notes.
 - **Intervalles** : tierces, quartes, quintes, sixtes, octave, puis tous les intervalles. Les notes sont jouées l'une après l'autre, ou en même temps dans la dernière leçon.
 - **Accords** : majeur ou mineur, diminué et augmenté, septièmes, accords suspendus.
+- **Oreille experte** : intervalles descendants, septièmes et neuvièmes (9, add9, 7sus4), renversements d'accords majeurs et mineurs, et mélodies de 3 notes à retrouver parmi 4 propositions.
+
+Dans chaque série, le bouton « Passer cette unité » lance un test de passage (12 questions, 3 vies). Si tu le réussis, toutes les leçons de la série sont débloquées.
 
 Pour réécouter, utilise le bouton « Réécouter » ou la touche **R**. Après chaque réponse, la solution s'affiche avec ses notes (par exemple « Tierce mineure : Si → Ré »).
 
@@ -75,6 +93,7 @@ Pour réécouter, utilise le bouton « Réécouter » ou la touche **R**. Après
 
 - Statistiques : série, XP total, XP du jour, leçons terminées.
 - Réglages : notation **Do Ré Mi** ou **C D E**, son, objectif quotidien.
+- Bouton « Refaire le test de niveau ».
 - État du mode hors ligne et bouton d'installation.
 - Réinitialisation de la progression.
 
@@ -88,6 +107,9 @@ Pour réécouter, utilise le bouton « Réécouter » ou la touche **R**. Après
 | Toucher une case du manche | Toucher la case | `Tab` puis `Entrée` |
 | Vérifier / Continuer | Bouton en bas de l'écran | `Entrée` |
 | Réécouter (oreille) | Bouton « Réécouter » | `R` |
+| Couper ou rétablir le son | Bouton haut-parleur, dans la barre du haut ou en haut d'une leçon | `M` (sauf dans un champ de formulaire) |
+
+Le son se coupe en un geste depuis n'importe quel écran. Le réglage est conservé et il coupe aussi l'accompagnement des suites d'accords.
 
 La progression est enregistrée **dans le navigateur** (`localStorage`), sans compte ni serveur. Si tu changes d'appareil ou de navigateur, ou si tu effaces les données du site, ta progression repart de zéro.
 
@@ -189,8 +211,9 @@ Le site n'utilise que des chemins relatifs et une navigation par `#`. Il fonctio
 - **Accessibilité** :
   - navigation complète au clavier, lien d'évitement et focus visible ;
   - cases du manche annoncées aux lecteurs d'écran (« Corde 5 (La), case 3 ») ;
-  - retours de réponse annoncés (`aria-live`) ;
-  - animations désactivées si `prefers-reduced-motion` est activé ;
+  - retours de réponse et vies restantes annoncés (`aria-live`) ;
+  - compte à rebours silencieux pour les lecteurs d'écran, avec une seule annonce à 3 secondes ;
+  - animations désactivées si `prefers-reduced-motion` est activé (le compte à rebours n'affiche alors que les secondes) ;
   - contrastes adaptés en thème clair et sombre.
 
 ---
@@ -199,9 +222,8 @@ Le site n'utilise que des chemins relatifs et une navigation par `#`. Il fonctio
 
 - Mode gaucher (manche inversé)
 - Autres accordages : Drop D, Open G, DADGAD, accordage personnalisé
-- Quiz d'intervalles sur le manche (« où est la quinte de cette note ? »)
 - Quiz d'accords à partir d'un diagramme
 - Accordeur utilisant le micro
-- Métronome et exercices chronométrés
+- Métronome
 - Révisions ciblées sur les notes faibles, défis du jour
 - Carte de maîtrise du manche, case par case

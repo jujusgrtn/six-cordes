@@ -19,7 +19,7 @@ Six Cordes est une application web d'apprentissage de la guitare dans l'esprit d
 - **Mobile first** : styles de base pour mobile, puis `@media (min-width: 36em)` pour la tablette et `@media (min-width: 60em)` pour le bureau. Le manche passe à la verticale quand son conteneur fait moins de 560 px (`BREAKPOINT` dans `js/fretboard.js`).
 - **Code certifié W3C** : tout HTML, CSS et SVG produit, y compris le HTML généré en JavaScript, doit passer le Nu Html Checker sans erreur ni avertissement (voir « Vérifications »).
 - **Accessibilité** : éléments interactifs utilisables au clavier, `aria-label` sur les cases du manche, `aria-live` sur les retours de réponse, `prefers-reduced-motion` respecté, contraste suffisant en thème clair comme sombre.
-- **Navigation par hash** (`#/apprendre`, `#/oreille`, `#/gammes`, `#/accords`, `#/profil`, `#/lecon/<id>`, `#/entrainement`). Garde ce système : il évite les erreurs 404 sur GitHub Pages.
+- **Navigation par hash** (`#/apprendre`, `#/oreille`, `#/gammes`, `#/accords`, `#/profil`, `#/lecon/<id>`, `#/entrainement`, `#/test/<unité>` pour un test de passage, `#/test/niveau` pour le test de niveau). Garde ce système : il évite les erreurs 404 sur GitHub Pages.
 - **Chemins relatifs uniquement** (`css/…`, `js/…`). Le site est servi depuis `/<nom-du-dépôt>/`.
 - **Progression** enregistrée dans `localStorage`, sous la clé `six-cordes:v1`. Si la structure change, garde la compatibilité ou change de version de clé.
 - **Son** synthétisé avec Web Audio (Karplus-Strong). N'ajoute pas de fichiers audio.
