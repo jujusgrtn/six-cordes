@@ -4,7 +4,7 @@
 
 Six Cordes est une application web gratuite, dans l'esprit de Duolingo, pour apprendre la guitare. Tu y mémorises les notes du manche, tu entraînes ton oreille, tu visualises les gammes et tu travailles les accords. Elle s'utilise sur téléphone comme sur ordinateur, s'installe comme une application et fonctionne hors ligne.
 
-👉 **Démo : `https://<pseudo>.github.io/<dépôt>/`**
+👉 **Démo : <https://jujusgrtn.github.io/six-cordes/>**
 
 ---
 
