@@ -6,7 +6,7 @@ const DEFAULT = {
   lastDay: null,
   daily: { date: null, xp: 0 },
   lessons: {},
-  settings: { notation: 'latin', sound: true, goal: 30 }
+  settings: { notation: 'latin', sound: true, goal: 30, onboarded: false }
 };
 
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -55,6 +55,14 @@ export function recordLesson(id, { xp, stars }) {
   if (id) {
     const prev = state.lessons[id];
     state.lessons[id] = { done: true, stars: Math.max(stars, prev?.stars || 0), count: (prev?.count || 0) + 1 };
+  }
+  save();
+}
+
+/** Leçons validées par un test : terminées sans étoile, sans écraser une leçon déjà réussie. */
+export function markSkipped(ids) {
+  for (const id of ids) {
+    if (!state.lessons[id]?.done) state.lessons[id] = { done: true, stars: 0, skipped: true };
   }
   save();
 }

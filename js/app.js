@@ -3,7 +3,7 @@ import * as T from './theory.js';
 import { mountFretboard, updateFretboard, chordDiagramSVG } from './fretboard.js';
 import * as audio from './audio.js';
 import * as store from './store.js';
-import { buildUnits, buildEarUnits, lessonStatus, flatLessons, findLesson, createSession, refreshOptions } from './lessons.js';
+import { buildUnits, buildEarUnits, lessonStatus, flatLessons, findLesson, createSession, refreshOptions, questionFrom } from './lessons.js';
 
 const main = document.getElementById('app');
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -90,24 +90,27 @@ function noteChips(tones, rootPc) {
 }
 
 // ---------- Parcours (unités et leçons) ----------
-function renderUnits(units, status, firstIndex = 1) {
+/** skip : { label, test(u) } — affiche le bouton de test de passage sur les unités concernées. */
+function renderUnits(units, status, skip = null) {
   return units.map((u, ui) => `
     <section class="unit unit-${u.color}" aria-labelledby="unit-${u.id}">
       <header class="unit-head">
-        <p class="kicker">Unité ${ui + firstIndex}</p>
+        <p class="kicker">Unité ${ui + 1}</p>
         <h2 id="unit-${u.id}">${esc(u.title)}</h2>
         <p>${esc(u.desc)}</p>
+        ${skip?.test(u) ? `<a class="btn unit-skip" href="#/test/${u.id}">${esc(skip.label)}<span class="sr-only"> : ${esc(u.title)}</span></a>` : ''}
       </header>
       <ol class="path">
         ${u.lessons.map((l, li) => {
           const s = status.get(l.id);
           const icon = s.status === 'done' ? ICON.check : s.status === 'locked' ? ICON.lock : ICON.play;
-          const sr = s.status === 'done' ? ` — terminée, ${s.stars} sur 3 étoiles` : s.status === 'locked' ? ' — verrouillée' : ' — à faire';
+          const sr = s.status === 'done' ? (s.skipped ? ' — passée par test' : ` — terminée, ${s.stars} sur 3 étoiles`) : s.status === 'locked' ? ' — verrouillée' : ' — à faire';
           const inner = `<span class="node-icon">${icon}</span><span class="sr-only">${esc(l.title + sr)}</span>`;
           const node = s.status === 'locked'
             ? `<span class="node-btn">${inner}</span>`
             : `<a class="node-btn" href="#/lecon/${l.id}">${inner}</a>`;
-          return `<li class="node is-${s.status}" style="--x: ${PATH_OFFSETS[li % PATH_OFFSETS.length]}">${node}<span class="node-title" aria-hidden="true">${esc(l.title)}</span>${s.status === 'done' ? `<span class="node-stars" aria-hidden="true">${stars(s.stars)}</span>` : ''}</li>`;
+          const showStars = s.status === 'done' && !s.skipped;
+          return `<li class="node is-${s.status}${s.skipped ? ' is-skipped' : ''}" style="--x: ${PATH_OFFSETS[li % PATH_OFFSETS.length]}">${node}<span class="node-title" aria-hidden="true">${esc(l.title)}</span>${showStars ? `<span class="node-stars" aria-hidden="true">${stars(s.stars)}</span>` : ''}</li>`;
         }).join('')}
       </ol>
     </section>`).join('');
@@ -125,7 +128,9 @@ function viewLearn() {
   const tx = store.todayXp();
   const pct = Math.min(100, Math.round((tx / goal) * 100));
 
-  const unitsHtml = renderUnits(units, status);
+  const unitsHtml = renderUnits(units, status, { label: 'Passer à cette unité', test: (u) => status.get(u.lessons[0].id).status === 'locked' });
+  const st = store.getState();
+  const fresh = !st.settings.onboarded && st.xp === 0 && !Object.values(st.lessons).some((l) => l.done);
 
   const strChecks = [0, 1, 2, 3, 4, 5].map((s) => `<label class="check"><input type="checkbox" name="s" value="${s}"${practiceConfig.strings.includes(s) ? ' checked' : ''}><span>${esc(T.stringName(s))} <small>(${T.stringNumber(s)})</small></span></label>`).join('');
   const fr = practiceConfig.frets.join('-');
@@ -134,6 +139,11 @@ function viewLearn() {
 
   main.innerHTML = `<div class="view learn">
     <h1 class="sr-only">Apprendre le manche</h1>
+    ${fresh ? `<section class="card onboard" id="onboard" aria-labelledby="onboard-title">
+      <h2 id="onboard-title">Tu joues déjà de la guitare ?</h2>
+      <p>Fais le test de niveau pour sauter les unités que tu maîtrises, ou commence depuis le début.</p>
+      <div class="btn-row"><button class="btn ghost" type="button" id="beginner">Je débute</button><a class="btn primary" href="#/test/niveau">Test de niveau</a></div>
+    </section>` : ''}
     <section class="card daily" aria-labelledby="daily-title">
       <div class="daily-text"><h2 id="daily-title">Objectif du jour</h2><p><strong>${tx}</strong> / ${goal} XP</p></div>
       <div class="bar" role="progressbar" aria-label="Objectif du jour" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span style="width: ${pct}%"></span></div>
@@ -175,17 +185,24 @@ function viewLearn() {
     location.hash = '#/entrainement';
   });
 
-  $('.node.is-current')?.scrollIntoView({ block: 'center' });
+  $('#beginner')?.addEventListener('click', () => {
+    store.setSetting('onboarded', true);
+    $('#onboard').remove();
+    main.focus({ preventScroll: true });
+  });
+
+  if (!fresh) $('.node.is-current')?.scrollIntoView({ block: 'center' });
 }
 
 // ---------- Vue : oreille ----------
 function viewEar() {
   document.title = 'Oreille — Six Cordes';
   const units = buildEarUnits();
+  const status = earStatus(units);
   main.innerHTML = `<div class="view learn">
     <header class="view-head"><h1>Oreille</h1><p>Entraîne-toi à reconnaître les notes, les intervalles et les accords à l’écoute. Chaque série se débloque indépendamment.</p></header>
     <div class="card notice" id="sound-notice"${soundOn() ? ' hidden' : ''}><p><strong>Le son est désactivé.</strong> Ces exercices se font à l’écoute.</p><button class="btn secondary" type="button" id="enable-sound">${ICON.sound}<span>Activer le son</span></button></div>
-    ${renderUnits(units, earStatus(units))}
+    ${renderUnits(units, status, { label: 'Passer cette unité', test: (u) => u.lessons.some((l) => status.get(l.id).status === 'locked') })}
   </div>`;
   $('#enable-sound').addEventListener('click', () => { setSoundEnabled(true); main.focus({ preventScroll: true }); });
   soundHook = (on) => { $('#sound-notice').hidden = on; };
@@ -243,23 +260,42 @@ const posText = (p) => `corde de ${T.stringName(p.s)}, ${where(p.f)}`;
 const cellKey = (p) => `${p.s}-${p.f}`;
 const BOARD_PICK = ['find', 'find-all', 'octave', 'interval'];
 
+const TEST_TOTAL = 12;
+const TEST_LIVES = 3;
+const PLACEMENT_LIVES = 2;
+const PLACEMENT_RUN = 4;
+const PLACEMENT_START = 'c1';
+
 // ---------- Vue : leçon ----------
+// cfg.mode : 'lesson' (par défaut), 'test' (test de passage) ou 'placement' (test de niveau).
 function viewLesson(cfg, lessonId) {
   if (cleanup) { cleanup(); cleanup = null; }
   document.title = `${cfg.title || 'Entraînement'} — Six Cordes`;
-  const session = createSession(cfg);
+  const mode = cfg.mode || 'lesson';
+  const session = mode === 'lesson'
+    ? createSession(cfg)
+    : { queue: mode === 'test' ? Array.from({ length: TEST_TOTAL }, (_, i) => questionFrom(cfg.pool, i)) : [], total: TEST_TOTAL, done: 0, wrong: new Set(), timeouts: 0, startedAt: Date.now() };
+  session.answered = 0;
+  session.right = 0;
+  const maxLives = mode === 'test' ? TEST_LIVES : mode === 'placement' ? PLACEMENT_LIVES : 0;
+  let lives = maxLives;
+  const pl = mode === 'placement' ? { units: buildUnits(), run: 0, passed: -1, over: false, n: 0 } : null;
+  if (pl) { pl.start = pl.units.findIndex((u) => u.id === PLACEMENT_START); pl.level = pl.start; }
   let q = null;
   let selected = null;
   let phase = 'answer';
   let timerId = null;
+  let levelNote = '';
 
   main.innerHTML = `<div class="view lesson">
     <div class="lesson-top">
-      <button class="icon-btn" type="button" id="quit" aria-label="Quitter la leçon">${ICON.close}</button>
-      <div class="bar lesson-bar" id="lesson-bar" role="progressbar" aria-label="Progression de la leçon" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span style="width: 0%"></span></div>
+      <button class="icon-btn" type="button" id="quit" aria-label="${mode === 'lesson' ? 'Quitter la leçon' : 'Quitter le test'}">${ICON.close}</button>
+      <div class="bar lesson-bar" id="lesson-bar" role="progressbar" aria-label="${mode === 'lesson' ? 'Progression de la leçon' : 'Progression du test'}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span style="width: 0%"></span></div>
+      ${maxLives ? '<p class="lives" id="lives" role="status" aria-live="polite"></p>' : ''}
       ${soundButton()}
     </div>
     <div class="lesson-body">
+      ${pl ? '<p class="level-tag" id="q-level"></p>' : ''}
       <div class="timer" id="q-timer" aria-live="off" hidden><div class="timer-track"><span></span></div><span class="timer-num"></span></div>
       <p class="sr-only" id="timer-alert" aria-live="assertive"></p>
       <p class="kicker" id="q-kicker"></p>
@@ -292,8 +328,18 @@ function viewLesson(cfg, lessonId) {
     return { from: frets[0], to: openOnly ? 3 : frets[1], hideFretNumbers: c.hideFretNumbers, hideStringLabels: c.hideStringLabels, ...extra };
   }
 
+  function renderLives() {
+    const el = $('#lives');
+    if (!el) return;
+    const hearts = '<span class="heart">♥</span>'.repeat(lives) + '<span class="heart is-lost">♥</span>'.repeat(maxLives - lives);
+    el.innerHTML = `<span aria-hidden="true">${hearts}</span><span class="sr-only">${plural(lives, 'vie')} ${lives > 1 ? 'restantes' : 'restante'}</span>`;
+  }
+
   function setProgress() {
-    const pct = Math.round((session.done / session.total) * 100);
+    const ratio = pl
+      ? (pl.level - pl.start + (pl.over ? 0 : pl.run / PLACEMENT_RUN)) / (pl.units.length - pl.start)
+      : session.done / session.total;
+    const pct = Math.min(100, Math.round(ratio * 100));
     const bar = $('#lesson-bar');
     bar.setAttribute('aria-valuenow', String(pct));
     bar.firstElementChild.style.width = `${pct}%`;
@@ -385,10 +431,50 @@ function viewLesson(cfg, lessonId) {
     }));
   }
 
+  function take() {
+    if (mode === 'test' && lives <= 0) return null;
+    if (!pl) return session.queue.shift() || null;
+    if (pl.over) return null;
+    const unit = pl.units[pl.level];
+    $('#q-level').textContent = `Niveau testé : unité ${pl.level + 1} · ${unit.title}`;
+    return questionFrom(unit.lessons, pl.n++);
+  }
+
+  /** Effets d'une réponse selon le mode : question reposée, vie perdue ou changement de niveau. */
+  function record(ok) {
+    session.answered += 1;
+    if (ok) session.right += 1;
+    levelNote = '';
+    if (mode === 'lesson') {
+      if (ok) session.done += 1;
+      else { session.wrong.add(q.id); session.queue.push({ ...q, retry: true }); }
+    } else if (mode === 'test') {
+      session.done += 1;
+      if (!ok) { lives -= 1; renderLives(); }
+    } else if (ok) {
+      pl.run += 1;
+      if (pl.run >= PLACEMENT_RUN) {
+        pl.passed = pl.level;
+        pl.level += 1;
+        pl.run = 0;
+        if (pl.level >= pl.units.length) pl.over = true;
+        else {
+          levelNote = `Niveau réussi ! Suivant : ${pl.units[pl.level].title}`;
+          if (lives < maxLives) { lives = maxLives; renderLives(); }
+        }
+      }
+    } else {
+      pl.run = 0;
+      lives -= 1;
+      renderLives();
+      if (lives <= 0) pl.over = true;
+    }
+  }
+
   function next() {
     stopTimer();
     timerEl.hidden = true;
-    q = session.queue.shift();
+    q = take();
     selected = null;
     phase = 'answer';
     if (!q) { finish(); return; }
@@ -524,14 +610,13 @@ function viewLesson(cfg, lessonId) {
       }
     }
     if (timeUp) session.timeouts += 1;
+    record(ok);
+    const note = levelNote ? `<span>${esc(levelNote)}</span>` : '';
     if (ok) {
-      session.done += 1;
       foot.dataset.state = 'correct';
       const extra = q.type.startsWith('ear-') || q.type === 'degree' || q.type === 'interval' ? `<span>${detail}</span>` : '';
-      feedback.innerHTML = `<strong>${PRAISE[Math.floor(Math.random() * PRAISE.length)]}</strong>${extra}`;
+      feedback.innerHTML = `<strong>${PRAISE[Math.floor(Math.random() * PRAISE.length)]}</strong>${extra}${note}`;
     } else {
-      session.wrong.add(q.id);
-      session.queue.push({ ...q, retry: true });
       foot.dataset.state = 'wrong';
       feedback.innerHTML = `<strong>${timeUp ? 'Temps écoulé !' : 'Pas tout à fait…'}</strong><span>Bonne réponse : ${detail}</span>`;
     }
@@ -542,8 +627,76 @@ function viewLesson(cfg, lessonId) {
     checkBtn.focus();
   }
 
+  const elapsed = () => {
+    const secs = Math.round((Date.now() - session.startedAt) / 1000);
+    return `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+  };
+
+  function finishTest() {
+    const back = cfg.back || '#/apprendre';
+    if (lives <= 0) {
+      main.innerHTML = `<div class="view done">
+        <div class="done-card card">
+          <p class="kicker">Test de passage</p>
+          <h1>Pas encore…</h1>
+          <p class="done-text">Tu as utilisé tes ${TEST_LIVES} vies. Révise les leçons précédentes, puis retente ta chance quand tu veux : chaque essai te fait progresser.</p>
+          <div class="btn-col">
+            <button class="btn primary big" type="button" id="retry">Réessayer</button>
+            <a class="btn ghost" href="${back}">${esc(cfg.backLabel || 'Retour au parcours')}</a>
+          </div>
+        </div>
+      </div>`;
+      $('#retry').addEventListener('click', () => viewLesson(cfg, null));
+      $('#retry').focus();
+      return;
+    }
+    store.markSkipped(cfg.skipIds);
+    store.recordLesson(null, { xp: 20, stars: 0 });
+    updateStats();
+    audio.sequence([52, 56, 59, 64], 0.12);
+    main.innerHTML = `<div class="view done">
+      <div class="done-card card">
+        <p class="kicker">Test de passage réussi</p>
+        <h1>${esc(cfg.successTitle)}</h1>
+        <p class="done-text">${esc(cfg.successText)}</p>
+        <dl class="done-stats">
+          <div><dt>XP gagnés</dt><dd>+20</dd></div>
+          <div><dt>Réussite</dt><dd>${session.right}/${TEST_TOTAL}</dd></div>
+          <div><dt>Temps</dt><dd>${elapsed()}</dd></div>
+        </dl>
+        <div class="btn-col"><a class="btn primary big" href="${back}">Continuer</a></div>
+      </div>
+    </div>`;
+    $('.done .btn.primary').focus();
+  }
+
+  function finishPlacement() {
+    const { units } = pl;
+    if (pl.passed >= 0) store.markSkipped(flatLessons(units.slice(0, pl.passed + 1)).map((l) => l.id));
+    store.setSetting('onboarded', true);
+    const cur = lessonStatus(units).find((x) => x.status === 'current');
+    const idx = cur ? units.findIndex((u) => u.lessons.some((l) => l.id === cur.id)) : -1;
+    audio.sequence([52, 56, 59, 64], 0.12);
+    main.innerHTML = `<div class="view done">
+      <div class="done-card card">
+        <p class="kicker">Test de niveau terminé</p>
+        <h1>${idx >= 0 ? `Tu commences à l’unité ${idx + 1}` : 'Tu as validé tout le parcours !'}</h1>
+        <p class="done-text">${idx >= 0 ? esc(units[idx].title) : 'Bravo : toutes les unités sont débloquées.'}</p>
+        <dl class="done-stats">
+          <div><dt>Unités passées</dt><dd>${pl.passed >= 0 ? pl.passed + 1 : 0}</dd></div>
+          <div><dt>Réussite</dt><dd>${session.right}/${session.answered}</dd></div>
+          <div><dt>Temps</dt><dd>${elapsed()}</dd></div>
+        </dl>
+        <div class="btn-col"><a class="btn primary big" href="#/apprendre">Commencer</a></div>
+      </div>
+    </div>`;
+    $('.done .btn.primary').focus();
+  }
+
   function finish() {
     stopTimer();
+    if (mode === 'test') { finishTest(); return; }
+    if (mode === 'placement') { finishPlacement(); return; }
     const firstTry = session.total - session.wrong.size;
     const acc = firstTry / session.total;
     const nStars = acc >= 0.9 ? 3 : acc >= 0.7 ? 2 : 1;
@@ -551,8 +704,7 @@ function viewLesson(cfg, lessonId) {
     const xp = 10 + (session.wrong.size === 0 ? 5 : 0) + timeBonus;
     store.recordLesson(lessonId, { xp, stars: nStars });
     updateStats();
-    const secs = Math.round((Date.now() - session.startedAt) / 1000);
-    const time = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`;
+    const time = elapsed();
     audio.sequence([52, 56, 59, 64], 0.12);
     main.innerHTML = `<div class="view done">
       <div class="done-card card">
@@ -585,8 +737,11 @@ function viewLesson(cfg, lessonId) {
   checkBtn.addEventListener('click', () => verify());
   $('#quit').addEventListener('click', async () => {
     const back = cfg.back || '#/apprendre';
-    if (session.done === 0 && session.wrong.size === 0) { location.hash = back; return; }
-    if (await confirmDialog('Quitter la leçon ?', 'Ta progression dans cette leçon sera perdue.', 'Quitter')) location.hash = back;
+    if (session.answered === 0) { location.hash = back; return; }
+    const ok = mode === 'lesson'
+      ? await confirmDialog('Quitter la leçon ?', 'Ta progression dans cette leçon sera perdue.', 'Quitter')
+      : await confirmDialog('Quitter le test ?', 'Ce test ne sera pas pris en compte. Tu pourras le repasser quand tu veux.', 'Quitter');
+    if (ok) location.hash = back;
   });
 
   const onKey = (e) => {
@@ -608,6 +763,7 @@ function viewLesson(cfg, lessonId) {
     if (on && phase === 'answer') playEar(q);
   };
 
+  renderLives();
   next();
   $('#quit').focus();
 }
@@ -953,6 +1109,11 @@ function viewProfile() {
       <label class="switch"><input type="checkbox" name="sound"${s.sound ? ' checked' : ''}><span>Son activé</span></label>
       <label class="field"><span>Objectif quotidien</span><select name="goal">${[10, 20, 30, 50].map((g) => `<option value="${g}"${g === s.goal ? ' selected' : ''}>${g} XP</option>`).join('')}</select></label>
     </form>
+    <section class="card" aria-labelledby="level-title">
+      <h2 id="level-title">Test de niveau</h2>
+      <p>Tu progresses vite ? Refais le test pour débloquer les unités que tu maîtrises déjà. Tes leçons terminées et tes étoiles sont conservées.</p>
+      <a class="btn secondary" href="#/test/niveau">Refaire le test de niveau</a>
+    </section>
     <section class="card danger-zone" aria-labelledby="reset-title">
       <h2 id="reset-title">Réinitialiser</h2>
       <p>Efface l’XP, la série et les leçons terminées. Tes réglages sont conservés.</p>
@@ -1022,13 +1183,54 @@ function setupOffline() {
     .catch(() => { /* mode hors ligne indisponible : l'app fonctionne normalement en ligne */ });
 }
 
+// ---------- Tests de passage et de niveau ----------
+function openTest(arg) {
+  if (arg === 'niveau') {
+    viewLesson({ mode: 'placement', title: 'Test de niveau', back: '#/apprendre' }, null);
+    return;
+  }
+  const units = buildUnits();
+  const idx = units.findIndex((u) => u.id === arg);
+  if (idx >= 0) {
+    const status = new Map(lessonStatus(units).map((x) => [x.id, x]));
+    const unit = units[idx];
+    if (status.get(unit.lessons[0].id).status !== 'locked') { location.replace('#/apprendre'); return; }
+    const before = units.slice(0, idx);
+    const pending = before.filter((u) => u.lessons.some((l) => status.get(l.id).status !== 'done'));
+    viewLesson({
+      mode: 'test',
+      title: `Test de passage : ${unit.title}`,
+      back: '#/apprendre',
+      pool: flatLessons([...pending, unit]),
+      skipIds: flatLessons(before).map((l) => l.id),
+      successTitle: 'Unité débloquée !',
+      successText: `Tu peux commencer l’unité ${idx + 1} : ${unit.title}.`
+    }, null);
+    return;
+  }
+  const ears = buildEarUnits();
+  const unit = ears.find((u) => u.id === arg);
+  const status = earStatus(ears);
+  if (!unit || !unit.lessons.some((l) => status.get(l.id).status === 'locked')) { location.replace(unit ? '#/oreille' : '#/apprendre'); return; }
+  viewLesson({
+    mode: 'test',
+    title: `Test de passage : ${unit.title}`,
+    back: '#/oreille',
+    backLabel: 'Retour à l’oreille',
+    pool: unit.lessons,
+    skipIds: unit.lessons.map((l) => l.id),
+    successTitle: 'Unité validée !',
+    successText: `Toutes les leçons de « ${unit.title} » sont débloquées. Tu peux les rejouer pour gagner des étoiles.`
+  }, null);
+}
+
 // ---------- Routeur ----------
 function router() {
   if (cleanup) { cleanup(); cleanup = null; }
   soundHook = null;
   audio.stopProgression();
   const [name, arg] = location.hash.replace(/^#\/?/, '').split('/');
-  const inLesson = name === 'lecon' || name === 'entrainement';
+  const inLesson = name === 'lecon' || name === 'entrainement' || name === 'test';
   document.body.classList.toggle('in-lesson', inLesson);
   $$('.tabbar a').forEach((a) => {
     if (a.dataset.route === (name || 'apprendre')) a.setAttribute('aria-current', 'page');
@@ -1044,6 +1246,7 @@ function router() {
     if (!lesson || st.status === 'locked') { location.replace(lesson?.back || '#/apprendre'); return; }
     viewLesson(lesson, lesson.id);
   } else if (name === 'entrainement') viewLesson(practiceConfig, null);
+  else if (name === 'test') openTest(arg);
   else if (name === 'oreille') viewEar();
   else if (name === 'gammes') viewScales();
   else if (name === 'accords') viewChords();

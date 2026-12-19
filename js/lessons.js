@@ -284,6 +284,13 @@ export function makeQuestions(cfg, count) {
   return queue;
 }
 
+/** Une question tirée d'une leçon prise au hasard (tests de passage et de niveau). */
+export function questionFrom(cfgs, id) {
+  const q = makeQuestions(pick(cfgs), 1)[0];
+  q.id = id;
+  return q;
+}
+
 export function createSession(cfg) {
   const count = cfg.count || 10;
   return { cfg, queue: makeQuestions(cfg, count), total: count, done: 0, wrong: new Set(), timeouts: 0, startedAt: Date.now() };
