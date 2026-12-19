@@ -195,14 +195,20 @@ function playEar(q) {
   if (q.mode === 'ref') { audio.play(q.notes[0]); audio.play(q.notes[1], 0.9); }
   else if (q.mode === 'mel') { audio.play(q.notes[0]); audio.play(q.notes[1], 0.75); }
   else if (q.mode === 'harm') { audio.play(q.notes[0], 0, 0.45); audio.play(q.notes[1], 0, 0.45); }
+  else if (q.mode === 'seq') audio.sequence(q.notes, 0.55);
   else {
     const ch = T.CHORDS.find((c) => c.id === q.answer);
-    audio.strum(ch.parsed.map((iv) => q.root + iv.semi), 0.045);
+    const semis = ch.parsed.map((iv) => iv.semi);
+    for (let k = 0; k < (q.inv || 0); k++) semis.push(semis.shift() + 12); // renversement : la basse monte d'une octave
+    audio.strum(semis.map((x) => q.root + x), 0.045);
   }
 }
 
+const melodyLabel = (v) => v.split('-').map((pc) => T.pcName(Number(pc))).join(' – ');
+
 function optionLabel(q, v) {
   if (q.type === 'ear-int') return T.EAR_INTERVALS[v];
+  if (q.type === 'ear-mel') return melodyLabel(v);
   if (q.type === 'ear-chord') {
     const ch = T.CHORDS.find((c) => c.id === v);
     return ch.sym ? `${ch.name} (${T.ivLabel(ch.sym)})` : ch.name;
@@ -212,14 +218,30 @@ function optionLabel(q, v) {
 
 function earAnswerDetail(q) {
   if (q.type === 'ear-note') return `${T.pcName(q.answer, true)} (après ${T.pcName(q.notes[0])})`;
+  if (q.type === 'ear-mel') return melodyLabel(q.answer);
   if (q.type === 'ear-int') {
     const ivs = { 1: 'b2', 2: '2', 3: 'b3', 4: '3', 5: '4', 6: 'b5', 7: '5', 8: 'b6', 9: '6', 10: 'b7', 11: '7', 12: '8' };
-    const low = T.rootByPc(q.notes[0]);
-    return `${T.EAR_INTERVALS[q.answer]} : ${T.noteName(low)} → ${T.noteName(T.spell(low, T.parseInterval(ivs[q.answer])))}`;
+    const low = T.rootByPc(Math.min(...q.notes));
+    const high = T.spell(low, T.parseInterval(ivs[q.answer]));
+    return q.descending
+      ? `${T.EAR_INTERVALS[q.answer]} ${q.answer === 6 ? 'descendant' : 'descendante'} : ${T.noteName(high)} → ${T.noteName(low)}`
+      : `${T.EAR_INTERVALS[q.answer]} : ${T.noteName(low)} → ${T.noteName(high)}`;
   }
   const ch = T.CHORDS.find((c) => c.id === q.answer);
-  return `${T.chordName(T.rootByPc(q.root), ch)} — accord ${ch.name}`;
+  const root = T.rootByPc(q.root);
+  if (q.inv) {
+    const bass = T.spell(root, ch.parsed[q.inv]);
+    return `${T.chordName(root, ch)}/${T.noteName(bass)} — accord ${ch.name}, basse ${T.noteName(bass)}`;
+  }
+  return `${T.chordName(root, ch)} — accord ${ch.name}`;
 }
+
+/** « la quinte juste », « l’octave » */
+const withArticle = (name) => (/^[aeiouéo]/i.test(name) ? `l’${name}` : `la ${name}`);
+const where = (f) => (f === 0 ? 'à vide' : `case ${f}`);
+const posText = (p) => `corde de ${T.stringName(p.s)}, ${where(p.f)}`;
+const cellKey = (p) => `${p.s}-${p.f}`;
+const BOARD_PICK = ['find', 'find-all', 'octave', 'interval'];
 
 // ---------- Vue : leçon ----------
 function viewLesson(cfg, lessonId) {
@@ -229,9 +251,7 @@ function viewLesson(cfg, lessonId) {
   let q = null;
   let selected = null;
   let phase = 'answer';
-  const frets = cfg.frets || [0, 0];
-  const openOnly = frets[0] === 0 && frets[1] === 0;
-  const range = { from: frets[0], to: openOnly ? 3 : frets[1] };
+  let timerId = null;
 
   main.innerHTML = `<div class="view lesson">
     <div class="lesson-top">
@@ -240,6 +260,8 @@ function viewLesson(cfg, lessonId) {
       ${soundButton()}
     </div>
     <div class="lesson-body">
+      <div class="timer" id="q-timer" aria-live="off" hidden><div class="timer-track"><span></span></div><span class="timer-num"></span></div>
+      <p class="sr-only" id="timer-alert" aria-live="assertive"></p>
       <p class="kicker" id="q-kicker"></p>
       <h1 class="prompt" id="q-prompt">Chargement…</h1>
       <div class="fb-wrap" id="q-fb"></div>
@@ -260,6 +282,15 @@ function viewLesson(cfg, lessonId) {
   const checkBtn = $('#check');
   const foot = $('#foot');
   const feedback = $('#feedback');
+  const timerEl = $('#q-timer');
+
+  // Options d'affichage du manche pour la question en cours
+  function board(extra) {
+    const c = q.cfg;
+    const frets = c.frets || [0, 0];
+    const openOnly = frets[0] === 0 && frets[1] === 0;
+    return { from: frets[0], to: openOnly ? 3 : frets[1], hideFretNumbers: c.hideFretNumbers, hideStringLabels: c.hideStringLabels, ...extra };
+  }
 
   function setProgress() {
     const pct = Math.round((session.done / session.total) * 100);
@@ -268,9 +299,42 @@ function viewLesson(cfg, lessonId) {
     bar.firstElementChild.style.width = `${pct}%`;
   }
 
+  // ----- Compte à rebours (option timer) -----
+  function stopTimer() {
+    if (timerId) clearInterval(timerId);
+    timerId = null;
+  }
+  function startTimer(secs) {
+    stopTimer();
+    const end = performance.now() + secs * 1000;
+    const track = $('.timer-track span', timerEl);
+    const num = $('.timer-num', timerEl);
+    let warned = false;
+    $('#timer-alert').textContent = '';
+    timerEl.hidden = false;
+    timerEl.classList.remove('is-low');
+    const tick = () => {
+      const left = Math.max(0, end - performance.now());
+      num.textContent = `${Math.ceil(left / 1000)} s`;
+      track.style.width = `${(left / (secs * 1000)) * 100}%`;
+      if (!warned && left <= 3000) {
+        warned = true;
+        timerEl.classList.add('is-low');
+        $('#timer-alert').textContent = 'Plus que 3 secondes';
+      }
+      if (left <= 0) {
+        stopTimer();
+        if (phase === 'answer') verify(true);
+      }
+    };
+    tick();
+    timerId = setInterval(tick, 100);
+  }
+
   function renderChoices() {
     const many = q.options.length > 9;
-    choicesEl.className = `choices${many ? ' is-12' : ''}${q.type.startsWith('ear-') && q.type !== 'ear-note' ? ' is-wide' : ''}`;
+    const wide = (q.type.startsWith('ear-') && q.type !== 'ear-note');
+    choicesEl.className = `choices${many ? ' is-12' : ''}${wide ? ' is-wide' : ''}`;
     choicesEl.innerHTML = q.options.map((v, i) => `<button type="button" class="choice" data-v="${esc(v)}" aria-pressed="false">${many ? '' : `<kbd aria-hidden="true">${i + 1}</kbd>`}<span>${esc(optionLabel(q, v))}</span></button>`).join('');
     choicesEl.hidden = false;
   }
@@ -283,108 +347,193 @@ function viewLesson(cfg, lessonId) {
     $('#ear-enable')?.addEventListener('click', () => { setSoundEnabled(true); $('#ear-replay')?.focus(); });
   }
 
+  function hideBoardAndChoices() {
+    choicesEl.hidden = true;
+    choicesEl.innerHTML = '';
+  }
+
+  /** Manche interactif : une case (find, octave, interval) ou plusieurs (find-all). */
+  function pickBoard(opts) {
+    const multi = q.type === 'find-all';
+    selected = multi ? new Set() : null;
+    const markersFor = () => {
+      const base = opts.fixed || [];
+      if (multi) return [...base, ...[...selected].map((k) => { const [s, f] = k.split('-').map(Number); return { s, f, cls: 'selected' }; })];
+      return selected ? [...base, { ...selected, cls: 'selected' }] : base;
+    };
+    mountFretboard(fbEl, board({
+      markers: markersFor(),
+      interactive: true,
+      allowStrings: opts.strings,
+      activeStrings: opts.strings,
+      hitFrom: q.cfg.frets[0],
+      hitTo: q.cfg.frets[1],
+      label: opts.label,
+      pressed: multi ? (s, f) => selected.has(`${s}-${f}`) : undefined,
+      onSelect: (cell) => {
+        if (phase !== 'answer') return;
+        if (multi) {
+          const k = cellKey(cell);
+          if (selected.has(k)) selected.delete(k); else selected.add(k);
+          checkBtn.disabled = selected.size === 0;
+        } else {
+          selected = cell;
+          checkBtn.disabled = false;
+        }
+        updateFretboard(fbEl, { markers: markersFor() });
+      }
+    }));
+  }
+
   function next() {
+    stopTimer();
+    timerEl.hidden = true;
     q = session.queue.shift();
     selected = null;
     phase = 'answer';
     if (!q) { finish(); return; }
-    if (q.retry) refreshOptions(q, cfg);
+    if (q.retry) refreshOptions(q);
+    const c = q.cfg;
     foot.dataset.state = '';
     feedback.innerHTML = '';
     checkBtn.textContent = 'Vérifier';
     checkBtn.disabled = true;
     const again = q.retry ? 'À revoir · ' : '';
     const isEar = q.type.startsWith('ear-');
-    fbEl.hidden = isEar;
+    fbEl.hidden = isEar || q.type === 'degree';
     earEl.hidden = !isEar;
+    const kicker = $('#q-kicker');
+    const prompt = $('#q-prompt');
 
     if (isEar) {
       const ref = T.pcName(48);
       const texts = {
         'ear-note': [`Référence : ${ref}`, 'Quelle est la seconde note ?'],
-        'ear-int': [q.mode === 'harm' ? 'Deux notes ensemble' : 'Deux notes successives', 'Quel est cet intervalle ?'],
-        'ear-chord': ['Écoute l’accord', 'Quel type d’accord est-ce ?']
+        'ear-int': [q.mode === 'harm' ? 'Deux notes ensemble' : q.descending ? 'Deux notes successives, en descendant' : 'Deux notes successives', 'Quel est cet intervalle ?'],
+        'ear-chord': [q.inv ? 'Écoute l’accord renversé' : 'Écoute l’accord', 'Quel type d’accord est-ce ?'],
+        'ear-mel': ['Trois notes successives', 'Quelle mélodie as-tu entendue ?']
       }[q.type];
-      $('#q-kicker').textContent = again + texts[0];
-      $('#q-prompt').textContent = texts[1];
+      kicker.textContent = again + texts[0];
+      prompt.textContent = texts[1];
       renderEarStage();
       renderChoices();
       const current = q;
       if (soundOn()) setTimeout(() => { if (q === current && phase === 'answer') playEar(current); }, 250);
-      return;
-    }
-
-    const where = q.cell.f === 0 ? 'à vide' : `case ${q.cell.f}`;
-    if (q.type === 'name') {
-      $('#q-kicker').textContent = `${again}Corde de ${T.stringName(q.cell.s)} · ${where}`;
-      $('#q-prompt').textContent = 'Quelle est cette note ?';
-      mountFretboard(fbEl, { ...range, markers: [{ ...q.cell, label: '?', cls: 'target' }], activeStrings: [q.cell.s], label: `Note à identifier : corde ${T.stringName(q.cell.s)}, ${where}` });
+    } else if (q.type === 'name') {
+      const parts = [];
+      if (!c.hideStringLabels) parts.push(`Corde de ${T.stringName(q.cell.s)}`);
+      if (!c.hideFretNumbers) parts.push(where(q.cell.f));
+      kicker.textContent = again + (parts.join(' · ') || 'Sans repères');
+      prompt.textContent = 'Quelle est cette note ?';
+      mountFretboard(fbEl, board({ markers: [{ ...q.cell, label: '?', cls: 'target' }], activeStrings: [q.cell.s], label: `Note à identifier : corde ${T.stringName(q.cell.s)}, ${where(q.cell.f)}` }));
+      renderChoices();
+    } else if (q.type === 'degree') {
+      kicker.textContent = `${again}Degrés`;
+      prompt.innerHTML = `Quelle est ${esc(withArticle(T.IV_NAMES[q.iv.str]))} de <strong>${esc(T.noteName(q.root))}</strong> ?`;
       renderChoices();
     } else {
+      hideBoardAndChoices();
       const target = esc(T.pcName(q.pc, true));
-      $('#q-kicker').textContent = `${again}Trouve la case`;
-      $('#q-prompt').innerHTML = q.strings.length > 1
-        ? `Quelle corde à vide donne <strong>${target}</strong> ?`
-        : `Touche <strong>${target}</strong> sur la corde de ${esc(T.stringName(q.strings[0]))}`;
-      choicesEl.hidden = true;
-      choicesEl.innerHTML = '';
-      mountFretboard(fbEl, {
-        ...range,
-        markers: [],
-        interactive: true,
-        allowStrings: q.strings,
-        activeStrings: q.strings,
-        hitFrom: cfg.frets[0],
-        hitTo: cfg.frets[1],
-        label: 'Manche : touche la bonne case',
-        onSelect: (cell) => {
-          if (phase !== 'answer') return;
-          selected = cell;
-          updateFretboard(fbEl, { markers: [{ ...cell, cls: 'selected' }] });
-          checkBtn.disabled = false;
+      if (q.type === 'find') {
+        kicker.textContent = `${again}Trouve la case`;
+        prompt.innerHTML = q.strings.length > 1
+          ? `Quelle corde à vide donne <strong>${target}</strong> ?`
+          : `Touche <strong>${target}</strong> sur la corde de ${esc(T.stringName(q.strings[0]))}`;
+        pickBoard({ strings: q.strings, label: 'Manche : touche la bonne case' });
+      } else if (q.type === 'find-all') {
+        const names = q.strings.map((s) => T.stringName(s));
+        const on = q.strings.length === 6 ? '' : q.strings.length === 1 ? ` sur la corde de ${names[0]}` : ` sur les cordes de ${names.slice(0, -1).join(', de ')} et de ${names[names.length - 1]}`;
+        kicker.textContent = `${again}Toutes les positions`;
+        prompt.innerHTML = `Touche tous les <strong>${target}</strong> entre les cases ${c.frets[0]} et ${c.frets[1]}${esc(on)}`;
+        pickBoard({ strings: q.strings, label: 'Manche : touche toutes les positions de la note, puis vérifie' });
+      } else {
+        const rootName = T.noteName(T.rootByPc(q.pc));
+        const fixed = [{ ...q.cell, label: rootName, cls: 'target' }];
+        if (q.type === 'octave') {
+          kicker.textContent = `${again}Octaves`;
+          prompt.textContent = 'Touche la même note une octave plus haut';
+        } else {
+          kicker.textContent = `${again}Intervalles · fondamentale ${rootName}`;
+          prompt.innerHTML = `Touche <strong>${esc(withArticle(T.IV_NAMES[q.iv.str]))}</strong> au-dessus`;
         }
-      });
+        pickBoard({ strings: c.strings, fixed, label: `Manche : la note marquée est ${rootName}, ${posText(q.cell)}` });
+      }
     }
+    if (c.timer) startTimer(c.timer);
   }
 
-  function verify() {
+  const hasAnswer = () => (selected instanceof Set ? selected.size > 0 : selected !== null);
+
+  function verify(timeUp = false) {
     if (phase === 'feedback') { next(); return; }
-    if (selected === null) return;
-    let ok;
+    if (!timeUp && !hasAnswer()) return;
+    stopTimer();
+    const sel = timeUp ? null : selected;
+    let ok = false;
     let detail;
     if (q.type === 'find') {
-      ok = T.pcAt(selected.s, selected.f) === q.pc;
+      ok = Boolean(sel) && T.pcAt(sel.s, sel.f) === q.pc;
       const markers = q.answers.map((a) => ({ ...a, label: T.pcName(q.pc), cls: 'correct' }));
-      if (!ok) markers.push({ ...selected, label: T.pcName(T.pcAt(selected.s, selected.f)), cls: 'wrong' });
+      if (sel && !ok) markers.push({ ...sel, label: T.pcName(T.pcAt(sel.s, sel.f)), cls: 'wrong' });
       updateFretboard(fbEl, { markers, interactive: false });
-      const ref = ok ? selected : q.answers[0];
+      const ref = ok ? sel : q.answers[0];
       audio.play(T.midiAt(ref.s, ref.f));
-      detail = `${esc(T.pcName(q.pc, true))} — ${q.answers.map((a) => (q.strings.length > 1 ? `corde de ${T.stringName(a.s)}` : a.f === 0 ? 'à vide' : `case ${a.f}`)).map(esc).join(' ou ')}`;
+      detail = `${esc(T.pcName(q.pc, true))} — ${q.answers.map((a) => (q.strings.length > 1 ? `corde de ${T.stringName(a.s)}` : where(a.f))).map(esc).join(' ou ')}`;
+    } else if (q.type === 'find-all') {
+      const chosen = sel || new Set();
+      const good = new Set(q.answers.map(cellKey));
+      const label = T.pcName(q.pc);
+      const markers = q.answers.map((a) => ({ ...a, label, cls: chosen.has(cellKey(a)) ? 'correct' : 'missed' }));
+      const wrong = [...chosen].filter((k) => !good.has(k));
+      wrong.forEach((k) => { const [s, f] = k.split('-').map(Number); markers.push({ s, f, label: T.pcName(T.pcAt(s, f)), cls: 'wrong' }); });
+      const missed = q.answers.length - (chosen.size - wrong.length);
+      ok = wrong.length === 0 && missed === 0;
+      updateFretboard(fbEl, { markers, interactive: false, pressed: undefined });
+      audio.play(T.midiAt(q.answers[0].s, q.answers[0].f));
+      const bits = [];
+      if (missed) bits.push(`${missed} oubliée${missed > 1 ? 's' : ''} (en pointillés)`);
+      if (wrong.length) bits.push(`${wrong.length} en trop (en rouge)`);
+      detail = `${esc(plural(q.answers.length, 'position'))} pour ${esc(T.pcName(q.pc, true))}${bits.length ? ` : ${esc(bits.join(', '))}` : ''}`;
+    } else if (q.type === 'octave' || q.type === 'interval') {
+      ok = Boolean(sel) && T.midiAt(sel.s, sel.f) === q.target;
+      const root = T.rootByPc(q.pc);
+      const answerNote = T.spell(root, q.iv);
+      const markers = [{ ...q.cell, label: T.noteName(root), cls: 'root' }, ...q.answers.map((a) => ({ ...a, label: T.noteName(answerNote), cls: 'correct' }))];
+      if (sel && !ok) markers.push({ ...sel, label: T.pcName(T.pcAt(sel.s, sel.f)), cls: 'wrong' });
+      updateFretboard(fbEl, { markers, interactive: false });
+      audio.sequence([T.midiAt(q.cell.s, q.cell.f), q.target], 0.45);
+      const placesTxt = q.answers.map(posText).join(' ou ');
+      detail = q.type === 'octave'
+        ? esc(`${T.noteName(answerNote)} — ${placesTxt}`)
+        : esc(`${T.noteName(answerNote)}, ${T.IV_NAMES[q.iv.str]} de ${T.noteName(root)} — ${placesTxt}`);
     } else {
-      ok = selected === String(q.answer);
+      ok = sel !== null && sel === String(q.answer);
       $$('.choice', choicesEl).forEach((b) => {
         b.disabled = true;
         if (b.dataset.v === String(q.answer)) b.classList.add('is-correct');
-        else if (b.dataset.v === selected) b.classList.add('is-wrong');
+        else if (b.dataset.v === sel) b.classList.add('is-wrong');
       });
       if (q.type === 'name') {
         updateFretboard(fbEl, { markers: [{ ...q.cell, label: T.pcName(q.pc), cls: 'correct' }] });
         audio.play(T.midiAt(q.cell.s, q.cell.f));
         detail = esc(T.pcName(q.pc, true));
+      } else if (q.type === 'degree') {
+        detail = esc(`${T.noteName(T.spell(q.root, q.iv))}, ${T.IV_NAMES[q.iv.str]} de ${T.noteName(q.root)}`);
       } else {
         detail = esc(earAnswerDetail(q));
       }
     }
+    if (timeUp) session.timeouts += 1;
     if (ok) {
       session.done += 1;
       foot.dataset.state = 'correct';
-      const extra = q.type.startsWith('ear-') ? `<span>${detail}</span>` : '';
+      const extra = q.type.startsWith('ear-') || q.type === 'degree' || q.type === 'interval' ? `<span>${detail}</span>` : '';
       feedback.innerHTML = `<strong>${PRAISE[Math.floor(Math.random() * PRAISE.length)]}</strong>${extra}`;
     } else {
       session.wrong.add(q.id);
       session.queue.push({ ...q, retry: true });
       foot.dataset.state = 'wrong';
-      feedback.innerHTML = `<strong>Pas tout à fait…</strong><span>Bonne réponse : ${detail}</span>`;
+      feedback.innerHTML = `<strong>${timeUp ? 'Temps écoulé !' : 'Pas tout à fait…'}</strong><span>Bonne réponse : ${detail}</span>`;
     }
     setProgress();
     phase = 'feedback';
@@ -394,10 +543,12 @@ function viewLesson(cfg, lessonId) {
   }
 
   function finish() {
+    stopTimer();
     const firstTry = session.total - session.wrong.size;
     const acc = firstTry / session.total;
     const nStars = acc >= 0.9 ? 3 : acc >= 0.7 ? 2 : 1;
-    const xp = 10 + (session.wrong.size === 0 ? 5 : 0);
+    const timeBonus = cfg.timer && session.timeouts === 0 ? 5 : 0;
+    const xp = 10 + (session.wrong.size === 0 ? 5 : 0) + timeBonus;
     store.recordLesson(lessonId, { xp, stars: nStars });
     updateStats();
     const secs = Math.round((Date.now() - session.startedAt) / 1000);
@@ -413,6 +564,7 @@ function viewLesson(cfg, lessonId) {
           <div><dt>Précision</dt><dd>${Math.round(acc * 100)} %</dd></div>
           <div><dt>Temps</dt><dd>${time}</dd></div>
         </dl>
+        ${timeBonus ? '<p class="bonus">Bonus de rapidité : +5 XP</p>' : ''}
         <div class="btn-col">
           <a class="btn primary big" href="${cfg.back || '#/apprendre'}">Continuer</a>
           <button class="btn ghost" type="button" id="retry">Recommencer</button>
@@ -430,7 +582,7 @@ function viewLesson(cfg, lessonId) {
     $$('.choice', choicesEl).forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
     checkBtn.disabled = false;
   });
-  checkBtn.addEventListener('click', verify);
+  checkBtn.addEventListener('click', () => verify());
   $('#quit').addEventListener('click', async () => {
     const back = cfg.back || '#/apprendre';
     if (session.done === 0 && session.wrong.size === 0) { location.hash = back; return; }
@@ -438,18 +590,18 @@ function viewLesson(cfg, lessonId) {
   });
 
   const onKey = (e) => {
-    if (!main.contains($('#check')) || $('#dlg').open) return;
+    if (!main.contains(checkBtn) || $('#dlg').open) return;
     if (e.key === 'Enter') {
       if (e.target.closest('button, a, input, select, .hit')) return;
       if (!checkBtn.disabled) { e.preventDefault(); verify(); }
-    } else if (/^[1-9]$/.test(e.key) && phase === 'answer' && q && q.type !== 'find') {
+    } else if (/^[1-9]$/.test(e.key) && phase === 'answer' && q?.options) {
       $$('.choice', choicesEl)[Number(e.key) - 1]?.click();
-    } else if ((e.key === 'r' || e.key === 'R') && q?.type.startsWith('ear-') && !e.target.closest('input, select')) {
+    } else if ((e.key === 'r' || e.key === 'R') && q?.type.startsWith('ear-') && !e.target.closest('input, select, textarea')) {
       playEar(q);
     }
   };
   document.addEventListener('keydown', onKey);
-  cleanup = () => document.removeEventListener('keydown', onKey);
+  cleanup = () => { document.removeEventListener('keydown', onKey); stopTimer(); };
   soundHook = (on) => {
     if (!q?.type.startsWith('ear-') || !main.contains(earEl)) return;
     renderEarStage();

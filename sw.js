@@ -2,7 +2,7 @@
 // Tous les fichiers de l'app sont mis en cache à l'installation.
 // En ligne, le réseau est prioritaire (le site reste à jour) ; hors ligne, le cache prend le relais.
 // Change VERSION quand tu ajoutes, renommes ou supprimes un fichier de la liste ASSETS.
-const VERSION = 'six-cordes-v2';
+const VERSION = 'six-cordes-v3';
 const NETWORK_TIMEOUT = 4000;
 const ASSETS = [
   './',

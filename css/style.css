@@ -486,6 +486,8 @@ select {
 .fb .mk.wrong circle { fill: var(--red); stroke: #ffffff; stroke-width: 2.5; }
 .fb .mk.correct text,
 .fb .mk.wrong text { fill: #ffffff; }
+.fb .mk.missed circle { fill: rgb(24 153 90 / .35); stroke: #7fe3ad; stroke-width: 2.5; stroke-dasharray: 4 3; }
+.fb .mk.missed text { fill: #ffffff; }
 
 .fb .hit { fill: transparent; cursor: pointer; }
 .fb .hit:hover { fill: rgb(255 255 255 / .14); }
@@ -527,6 +529,25 @@ body.in-lesson main { padding: 0; max-width: none; }
   padding: .5rem 1rem 1.5rem;
 }
 .prompt { font-size: 1.4rem; }
+
+/* Compte à rebours */
+.timer { display: flex; align-items: center; gap: .6rem; }
+.timer[hidden] { display: none; }
+.timer-track { flex: 1; overflow: hidden; height: .6rem; border-radius: 1rem; background: var(--surface-2); }
+.timer-track span { display: block; width: 100%; height: 100%; border-radius: 1rem; background: var(--blue); }
+.timer.is-low .timer-track span { background: var(--red); }
+.timer-num { min-width: 2.5rem; font-weight: 900; text-align: right; font-variant-numeric: tabular-nums; }
+.timer.is-low .timer-num { color: var(--red-dark); }
+@media (prefers-color-scheme: dark) {
+  .timer.is-low .timer-num { color: #ff8f8f; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .timer-track { display: none; }
+}
+.bonus { color: #7a5200; font-weight: 800; }
+@media (prefers-color-scheme: dark) {
+  .bonus { color: #ffc85c; }
+}
 .prompt strong { color: var(--blue-dark); }
 @media (prefers-color-scheme: dark) {
   .prompt strong { color: #7cc0ff; }

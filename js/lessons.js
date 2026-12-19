@@ -1,5 +1,5 @@
 // Parcours d'apprentissage et génération des questions.
-import { stringName, stringNumber, pcAt, pcName } from './theory.js';
+import { stringName, stringNumber, pcAt, pcName, midiAt, mod12, pcOf, parseInterval, ROOTS } from './theory.js';
 import { getState } from './store.js';
 
 const ALL = [0, 1, 2, 3, 4, 5];
@@ -47,6 +47,39 @@ export function buildUnits() {
       { id: 'm-2', title: 'Cordes aiguës', strings: [3, 4, 5], frets: [0, 12], types: ['name', 'find'], choices: 12 },
       { id: 'm-3', title: 'Le manche entier', strings: ALL, frets: [0, 12], types: ['name', 'find'], choices: 12, count: 15 }
     ]
+  }, {
+    id: 'haut',
+    title: 'Haut du manche',
+    desc: 'Au-delà de la case 12, les notes recommencent : la case 13 sonne comme la case 1, une octave plus haut.',
+    color: 'blue',
+    lessons: [
+      { id: 'h-1', title: 'Cordes graves, cases 12 à 15', strings: [0, 1, 2], frets: [12, 15], types: ['name', 'find'], choices: 12 },
+      { id: 'h-2', title: 'Cordes aiguës, cases 12 à 15', strings: [3, 4, 5], frets: [12, 15], types: ['name', 'find'], choices: 12 },
+      { id: 'h-3', title: 'Toutes les cordes, cases 12 à 15', strings: ALL, frets: [12, 15], types: ['name', 'find'], choices: 12 },
+      { id: 'h-4', title: 'Le manche de 0 à 15', strings: ALL, frets: [0, 15], types: ['name', 'find'], choices: 12, count: 15 }
+    ]
+  }, {
+    id: 'reperes',
+    title: 'Repères avancés',
+    desc: 'Toutes les positions d’une note, les octaves, les intervalles et les degrés.',
+    color: 'purple',
+    lessons: [
+      { id: 'r-1', title: 'Toutes les positions : 1 ou 2 cordes', strings: ALL, span: 2, frets: [0, 12], types: ['find-all'], count: 8 },
+      { id: 'r-2', title: 'Toutes les positions : tout le manche', strings: ALL, frets: [0, 12], types: ['find-all'], count: 6 },
+      { id: 'r-3', title: 'Octaves', strings: ALL, frets: [0, 12], types: ['octave'] },
+      { id: 'r-4', title: 'Intervalles sur le manche', strings: ALL, frets: [0, 12], types: ['interval'], intervals: ['b3', '3', '4', '5', '8'] },
+      { id: 'r-5', title: 'Degrés', types: ['degree'], degrees: ['b3', '3', '4', '5', '6', 'b7', '7'], choices: 4 }
+    ]
+  }, {
+    id: 'expert',
+    title: 'Expert',
+    desc: 'Tout le manche jusqu’à la case 15, de moins en moins de repères, puis contre la montre.',
+    color: 'amber',
+    lessons: [
+      { id: 'e-1', title: 'Sans numéros de cases', strings: ALL, frets: [0, 15], types: ['name', 'find'], choices: 12, hideFretNumbers: true },
+      { id: 'e-2', title: 'Sans aucun repère', strings: ALL, frets: [0, 15], types: ['name', 'find'], choices: 12, hideFretNumbers: true, hideStringLabels: true },
+      { id: 'e-3', title: 'Contre-la-montre', strings: ALL, frets: [0, 15], types: ['name', 'find'], choices: 12, timer: 6, count: 15 }
+    ]
   });
   return units;
 }
@@ -86,6 +119,17 @@ export function buildEarUnits() {
       { ...EAR, id: 'o-a3', title: 'Accords de septième', mode: 'chord', pool: ['7', 'maj7', 'm7', 'm7b5'], choices: 4 },
       { ...EAR, id: 'o-a4', title: 'Accords suspendus', mode: 'chord', pool: ['maj', 'min', 'sus2', 'sus4'], choices: 4 }
     ]
+  }, {
+    id: 'o-exp',
+    title: 'Oreille experte',
+    desc: 'Intervalles descendants, accords enrichis, renversements et petites mélodies.',
+    color: 'amber',
+    lessons: [
+      { ...EAR, id: 'o-x1', title: 'Intervalles descendants', mode: 'interval', pool: [3, 4, 5, 7, 8, 9, 12], descending: true, choices: 4 },
+      { ...EAR, id: 'o-x2', title: 'Septièmes et neuvièmes', mode: 'chord', pool: ['7', 'maj7', 'm7', '9', 'add9', '7sus4'], choices: 4 },
+      { ...EAR, id: 'o-x3', title: 'Renversements', mode: 'chord', pool: ['maj', 'min'], inversions: true, choices: 2 },
+      { ...EAR, id: 'o-x4', title: 'Mélodies de 3 notes', mode: 'melody', pool: [0, 2, 4, 5, 7, 9, 11], choices: 4, count: 8 }
+    ]
   }];
 }
 
@@ -101,7 +145,7 @@ export function lessonStatus(units) {
     const done = Boolean(rec?.done);
     const status = done ? 'done' : prevDone ? 'current' : 'locked';
     prevDone = done;
-    return { id: l.id, status, stars: rec?.stars || 0 };
+    return { id: l.id, status, stars: rec?.stars || 0, skipped: Boolean(rec?.skipped) };
   });
 }
 
@@ -120,16 +164,6 @@ export function makeOptions(pc, n) {
   return shuffle([pc, ...others]);
 }
 
-function makeQuestion(type, cell, cfg, id) {
-  const pc = pcAt(cell.s, cell.f);
-  if (type === 'name') return { id, type, cell, pc, answer: pc, options: makeOptions(pc, cfg.choices || 4) };
-  const openOnly = cfg.frets[0] === 0 && cfg.frets[1] === 0;
-  const strings = openOnly ? cfg.strings : [cell.s];
-  const answers = [];
-  for (const s of strings) for (let f = cfg.frets[0]; f <= cfg.frets[1]; f++) if (pcAt(s, f) === pc) answers.push({ s, f });
-  return { id, type, cell, pc, strings, answers };
-}
-
 /** Réponses proposées tirées d'un ensemble, dans l'ordre de l'ensemble. */
 export function optionsFrom(pool, answer, n) {
   if (!n || n >= pool.length) return [...pool];
@@ -137,48 +171,120 @@ export function optionsFrom(pool, answer, n) {
   return pool.filter((x) => keep.has(x));
 }
 
+const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+
+/** Positions { s, f } des cordes et cases données qui vérifient test(s, f). */
+export function positionsWhere(strings, [lo, hi], test) {
+  const out = [];
+  for (const s of strings) for (let f = lo; f <= hi; f++) if (test(s, f)) out.push({ s, f });
+  return out;
+}
+
+/** Cordes d'une question « toutes les positions » : 1 à span cordes voisines, ou toutes. */
+function stringsFor(cfg) {
+  if (!cfg.span) return cfg.strings;
+  const n = 1 + Math.floor(Math.random() * Math.min(cfg.span, cfg.strings.length));
+  const start = Math.floor(Math.random() * (cfg.strings.length - n + 1));
+  return cfg.strings.slice(start, start + n);
+}
+
+// ---------- Mélodies de 3 notes ----------
+const melKey = (pcs) => pcs.join('-');
+
+function melodyOptions(answer, pool, n) {
+  const pcs = answer.split('-').map(Number);
+  const set = new Set([answer]);
+  for (let guard = 0; set.size < n && guard < 200; guard++) {
+    const v = [...pcs];
+    const idx = Math.random() < 0.5 ? [1] : Math.random() < 0.5 ? [2] : [1, 2];
+    idx.forEach((i) => { v[i] = pick(pool.filter((p) => p !== pcs[i])); });
+    if (v[1] !== v[0] && v[2] !== v[1]) set.add(melKey(v));
+  }
+  return shuffle([...set]);
+}
+
 /** Nouveau tirage des réponses proposées (question reposée après une erreur). */
-export function refreshOptions(q, cfg) {
-  if (q.type === 'name') q.options = makeOptions(q.answer, cfg.choices || 4);
+export function refreshOptions(q) {
+  const cfg = q.cfg;
+  if (q.type === 'name' || q.type === 'degree') q.options = makeOptions(q.answer, cfg.choices || 4);
+  else if (q.type === 'ear-mel') q.options = melodyOptions(q.answer, cfg.pool, cfg.choices || 4);
   else if (q.type.startsWith('ear')) q.options = optionsFrom(cfg.pool, q.answer, cfg.choices);
 }
 
-const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+// ---------- Questions sur le manche ----------
+function boardQuestion(type, cfg, id, last) {
+  if (type === 'degree') {
+    const root = pick(ROOTS);
+    const iv = parseInterval(pick(cfg.degrees));
+    const answer = mod12(pcOf(root) + iv.semi);
+    return { id, type, root, iv, answer, options: makeOptions(answer, cfg.choices || 4) };
+  }
+  let q = null;
+  for (let guard = 0; guard < 60 && !q; guard++) {
+    const strings = type === 'find-all' ? stringsFor(cfg) : cfg.strings;
+    const cells = positionsWhere(strings, cfg.frets, () => true);
+    const cell = pick(cells);
+    if (last && cells.length > 1 && cell.s === last.s && cell.f === last.f && guard < 59) continue;
+    const pc = pcAt(cell.s, cell.f);
+    if (type === 'name') q = { id, type, cell, pc, answer: pc, options: makeOptions(pc, cfg.choices || 4) };
+    else if (type === 'find') {
+      const openOnly = cfg.frets[0] === 0 && cfg.frets[1] === 0;
+      const on = openOnly ? cfg.strings : [cell.s];
+      q = { id, type, cell, pc, strings: on, answers: positionsWhere(on, cfg.frets, (s, f) => pcAt(s, f) === pc) };
+    } else if (type === 'find-all') {
+      q = { id, type, cell, pc, strings, answers: positionsWhere(strings, cfg.frets, (s, f) => pcAt(s, f) === pc) };
+    } else {
+      // octave ou intervalle : la note visée doit exister dans la plage de cases
+      const iv = parseInterval(type === 'octave' ? '8' : pick(cfg.intervals));
+      const target = midiAt(cell.s, cell.f) + iv.semi;
+      const answers = positionsWhere(cfg.strings, cfg.frets, (s, f) => midiAt(s, f) === target);
+      if (answers.length) q = { id, type, cell, pc, iv, target, answers };
+    }
+  }
+  return q;
+}
 
-function makeEarQuestion(cfg, id) {
+// ---------- Questions d'oreille ----------
+function earQuestion(cfg, id) {
+  if (cfg.mode === 'melody') {
+    const pcs = [pick(cfg.pool)];
+    while (pcs.length < 3) { const p = pick(cfg.pool); if (p !== pcs[pcs.length - 1]) pcs.push(p); }
+    const answer = melKey(pcs);
+    return { id, type: 'ear-mel', answer, options: melodyOptions(answer, cfg.pool, cfg.choices || 4), notes: pcs.map((p) => 60 + p), mode: 'seq' };
+  }
   const answer = pick(cfg.pool);
   const options = optionsFrom(cfg.pool, answer, cfg.choices);
   if (cfg.mode === 'note') return { id, type: 'ear-note', answer, options, notes: [48, 48 + answer], mode: 'ref' };
   const base = 45 + Math.floor(Math.random() * 10);
-  if (cfg.mode === 'interval') return { id, type: 'ear-int', answer, options, notes: [base, base + answer], mode: cfg.harmonic ? 'harm' : 'mel' };
-  return { id, type: 'ear-chord', answer, options, root: base, mode: 'chord' };
+  if (cfg.mode === 'interval') {
+    const notes = cfg.descending ? [base + answer, base] : [base, base + answer];
+    return { id, type: 'ear-int', answer, options, notes, mode: cfg.harmonic ? 'harm' : 'mel', descending: Boolean(cfg.descending) };
+  }
+  const inv = cfg.inversions ? 1 + Math.floor(Math.random() * 2) : 0;
+  return { id, type: 'ear-chord', answer, options, root: base, inv, mode: 'chord' };
 }
 
-export function createSession(cfg) {
-  if (cfg.kind === 'ear') {
-    const count = cfg.count || 10;
-    const queue = [];
-    for (let i = 0; i < count; i++) {
-      let q;
-      let guard = 0;
-      do { q = makeEarQuestion(cfg, i); } while (queue.length && queue[queue.length - 1].answer === q.answer && cfg.pool.length > 2 && guard++ < 10);
-      queue.push(q);
-    }
-    return { cfg, queue, total: count, done: 0, wrong: new Set(), startedAt: Date.now() };
-  }
-  const cells = [];
-  for (const s of cfg.strings) for (let f = cfg.frets[0]; f <= cfg.frets[1]; f++) cells.push({ s, f });
-  const count = cfg.count || 10;
+/** count questions pour une leçon ; chaque question garde sa config (q.cfg). */
+export function makeQuestions(cfg, count) {
   const queue = [];
   let last = null;
   for (let i = 0; i < count; i++) {
-    let c;
-    let guard = 0;
-    do { c = cells[Math.floor(Math.random() * cells.length)]; }
-    while (cells.length > 1 && last && c.s === last.s && c.f === last.f && guard++ < 20);
-    last = c;
-    const type = cfg.types[Math.floor(Math.random() * cfg.types.length)];
-    queue.push(makeQuestion(type, c, cfg, i));
+    let q;
+    if (cfg.kind === 'ear') {
+      let guard = 0;
+      do { q = earQuestion(cfg, i); } while (queue.length && queue[queue.length - 1].answer === q.answer && cfg.pool.length > 2 && guard++ < 10);
+    } else {
+      const type = pick(cfg.types);
+      q = boardQuestion(type, cfg, i, last) || boardQuestion('name', { ...cfg, choices: cfg.choices || 4 }, i, null);
+      last = q.cell || null;
+    }
+    q.cfg = cfg;
+    queue.push(q);
   }
-  return { cfg, queue, total: count, done: 0, wrong: new Set(), startedAt: Date.now() };
+  return queue;
+}
+
+export function createSession(cfg) {
+  const count = cfg.count || 10;
+  return { cfg, queue: makeQuestions(cfg, count), total: count, done: 0, wrong: new Set(), timeouts: 0, startedAt: Date.now() };
 }

@@ -58,7 +58,7 @@ export const IV_NAMES = {
   1: 'fondamentale', b2: 'seconde mineure', 2: 'seconde majeure', b3: 'tierce mineure',
   3: 'tierce majeure', 4: 'quarte juste', '#4': 'quarte augmentée', b5: 'quinte diminuée',
   5: 'quinte juste', '#5': 'quinte augmentée', b6: 'sixte mineure', 6: 'sixte majeure',
-  bb7: 'septième diminuée', b7: 'septième mineure', 7: 'septième majeure', 9: 'neuvième'
+  bb7: 'septième diminuée', b7: 'septième mineure', 7: 'septième majeure', 8: 'octave', 9: 'neuvième'
 };
 
 const withParsed = (list) => list.map((x) => ({ ...x, parsed: x.ivs.split(' ').map(parseInterval) }));

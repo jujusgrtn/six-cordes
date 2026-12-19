@@ -12,7 +12,8 @@ const STRING_WIDTH = [2.8, 2.3, 1.9, 1.5, 1.2, 1];
 
 /**
  * opts : from, to (cases), markers [{s,f,label,cls}], interactive, allowStrings, hitFrom, hitTo,
- *        activeStrings, describe(s,f), label, onSelect({s,f})
+ *        activeStrings, describe(s,f), pressed(s,f) (sélection multiple), label, onSelect({s,f}),
+ *        hideFretNumbers, hideStringLabels
  */
 export function buildSVG(o, orient) {
   const H = orient === 'h';
@@ -70,9 +71,9 @@ export function buildSVG(o, orient) {
   for (let s = 0; s < 6; s++) {
     const off = active && !active.has(s) ? ' inactive' : '';
     parts.push(line(LANE + 2, acr(s), lines[to], acr(s), `class="string${off}" stroke-width="${STRING_WIDTH[s]}"`));
-    parts.push(text(LANE / 2, acr(s), openLabel(s), `class="str-label${off}"`));
+    if (!o.hideStringLabels) parts.push(text(LANE / 2, acr(s), openLabel(s), `class="str-label${off}"`));
   }
-  for (let f = first; f <= to; f++) {
+  for (let f = first; f <= to && !o.hideFretNumbers; f++) {
     const strong = INLAYS.includes(f) || f % 12 === 0 ? ' strong' : '';
     parts.push(text(center(f), H ? C0 + SP * 5 + 24 : C0 - 21, String(f), `class="fret-num${strong}"`));
   }
@@ -97,7 +98,8 @@ export function buildSVG(o, orient) {
         const a2 = f === 0 ? LANE + OPEN : lines[f];
         const base = `Corde ${stringNumber(s)} (${stringName(s)}), ${f === 0 ? 'à vide' : `case ${f}`}`;
         const label = o.describe ? o.describe(s, f, base) : base;
-        parts.push(rect(a1, a2, acr(s) - SP / 2, acr(s) + SP / 2, `class="hit" data-s="${s}" data-f="${f}" tabindex="0" role="button" aria-label="${esc(label)}"`));
+        const pressed = o.pressed ? ` aria-pressed="${o.pressed(s, f)}"` : '';
+        parts.push(rect(a1, a2, acr(s) - SP / 2, acr(s) + SP / 2, `class="hit" data-s="${s}" data-f="${f}" tabindex="0" role="button"${pressed} aria-label="${esc(label)}"`));
       }
     }
   }
