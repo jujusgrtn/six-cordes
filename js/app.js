@@ -17,13 +17,16 @@ const ICON = {
   lock: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a5 5 0 0 0-5 5v3H5v12h14V10h-2V7a5 5 0 0 0-5-5zm-3 8V7a3 3 0 0 1 6 0v3z"/></svg>',
   close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z"/></svg>',
   sound: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4z"/></svg>',
-  stop: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6h12v12H6z"/></svg>'
+  stop: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6h12v12H6z"/></svg>',
+  soundOn: '<svg class="snd-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>',
+  soundOff: '<svg class="snd-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9zm13.6-.4L15.2 10l2 2-2 2 1.4 1.4 2-2 2 2 1.4-1.4-2-2 2-2-1.4-1.4-2 2z"/></svg>'
 };
 const PATH_OFFSETS = ['0rem', '2.5rem', '3.5rem', '2.5rem', '0rem', '-2.5rem', '-3.5rem', '-2.5rem'];
 const PRAISE = ['Bravo !', 'Excellent !', 'Parfait !', 'Bien joué !', 'Super !', 'Exactement !'];
 const stars = (n) => '★'.repeat(n) + '☆'.repeat(3 - n);
 
 let cleanup = null;
+let soundHook = null; // réaction de la vue affichée quand le son est coupé ou rétabli
 let practiceConfig = { strings: [0, 1, 2, 3, 4, 5], frets: [0, 12], types: ['name', 'find'], choices: 4, count: 10 };
 
 // ---------- Utilitaires ----------
@@ -31,6 +34,36 @@ function applySettings() {
   const s = store.getState().settings;
   T.setNotation(s.notation);
   audio.setSound(s.sound);
+}
+
+// ---------- Son : une seule source de vérité (settings.sound) ----------
+const soundOn = () => store.getState().settings.sound;
+
+function soundButton() {
+  const on = soundOn();
+  return `<button type="button" class="icon-btn sound-toggle" aria-pressed="${!on}" aria-label="${on ? 'Couper le son' : 'Activer le son'}">${ICON.soundOn}${ICON.soundOff}</button>`;
+}
+
+function syncSoundControls() {
+  const on = soundOn();
+  $$('.sound-toggle').forEach((b) => {
+    b.setAttribute('aria-pressed', String(!on));
+    b.setAttribute('aria-label', on ? 'Couper le son' : 'Activer le son');
+  });
+  const sw = $('#settings input[name="sound"]');
+  if (sw) sw.checked = on;
+}
+
+function setSoundEnabled(on) {
+  store.setSetting('sound', on);
+  applySettings();
+  if (!on) audio.stopProgression();
+  syncSoundControls();
+  soundHook?.(on);
+}
+
+function toggleSound() {
+  setSoundEnabled(!soundOn());
 }
 
 function updateStats() {
@@ -149,13 +182,13 @@ function viewLearn() {
 function viewEar() {
   document.title = 'Oreille — Six Cordes';
   const units = buildEarUnits();
-  const soundOn = store.getState().settings.sound;
   main.innerHTML = `<div class="view learn">
     <header class="view-head"><h1>Oreille</h1><p>Entraîne-toi à reconnaître les notes, les intervalles et les accords à l’écoute. Chaque série se débloque indépendamment.</p></header>
-    ${soundOn ? '' : `<section class="card notice"><p><strong>Le son est désactivé.</strong> Ces exercices se font à l’écoute.</p><button class="btn secondary" type="button" id="enable-sound">${ICON.sound}<span>Activer le son</span></button></section>`}
+    <div class="card notice" id="sound-notice"${soundOn() ? ' hidden' : ''}><p><strong>Le son est désactivé.</strong> Ces exercices se font à l’écoute.</p><button class="btn secondary" type="button" id="enable-sound">${ICON.sound}<span>Activer le son</span></button></div>
     ${renderUnits(units, earStatus(units))}
   </div>`;
-  $('#enable-sound')?.addEventListener('click', () => { store.setSetting('sound', true); applySettings(); viewEar(); });
+  $('#enable-sound').addEventListener('click', () => { setSoundEnabled(true); main.focus({ preventScroll: true }); });
+  soundHook = (on) => { $('#sound-notice').hidden = on; };
 }
 
 function playEar(q) {
@@ -190,6 +223,7 @@ function earAnswerDetail(q) {
 
 // ---------- Vue : leçon ----------
 function viewLesson(cfg, lessonId) {
+  if (cleanup) { cleanup(); cleanup = null; }
   document.title = `${cfg.title || 'Entraînement'} — Six Cordes`;
   const session = createSession(cfg);
   let q = null;
@@ -203,6 +237,7 @@ function viewLesson(cfg, lessonId) {
     <div class="lesson-top">
       <button class="icon-btn" type="button" id="quit" aria-label="Quitter la leçon">${ICON.close}</button>
       <div class="bar lesson-bar" id="lesson-bar" role="progressbar" aria-label="Progression de la leçon" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span style="width: 0%"></span></div>
+      ${soundButton()}
     </div>
     <div class="lesson-body">
       <p class="kicker" id="q-kicker"></p>
@@ -240,6 +275,14 @@ function viewLesson(cfg, lessonId) {
     choicesEl.hidden = false;
   }
 
+  function renderEarStage() {
+    earEl.innerHTML = soundOn()
+      ? `<button class="ear-play" type="button" id="ear-replay">${ICON.sound}<span>Réécouter</span></button><p class="hint">Raccourci clavier : R</p>`
+      : `<p><strong>Le son est désactivé.</strong></p><button class="btn secondary" type="button" id="ear-enable">${ICON.sound}<span>Activer le son</span></button>`;
+    $('#ear-replay')?.addEventListener('click', () => playEar(q));
+    $('#ear-enable')?.addEventListener('click', () => { setSoundEnabled(true); $('#ear-replay')?.focus(); });
+  }
+
   function next() {
     q = session.queue.shift();
     selected = null;
@@ -264,15 +307,10 @@ function viewLesson(cfg, lessonId) {
       }[q.type];
       $('#q-kicker').textContent = again + texts[0];
       $('#q-prompt').textContent = texts[1];
-      const soundOn = store.getState().settings.sound;
-      earEl.innerHTML = soundOn
-        ? `<button class="ear-play" type="button" id="ear-replay">${ICON.sound}<span>Réécouter</span></button><p class="hint">Raccourci clavier : R</p>`
-        : `<p><strong>Le son est désactivé.</strong></p><button class="btn secondary" type="button" id="ear-enable">${ICON.sound}<span>Activer le son</span></button>`;
-      $('#ear-replay')?.addEventListener('click', () => playEar(q));
-      $('#ear-enable')?.addEventListener('click', () => { store.setSetting('sound', true); applySettings(); session.queue.unshift(q); next(); });
+      renderEarStage();
       renderChoices();
       const current = q;
-      if (soundOn) setTimeout(() => { if (q === current && phase === 'answer') playEar(current); }, 250);
+      if (soundOn()) setTimeout(() => { if (q === current && phase === 'answer') playEar(current); }, 250);
       return;
     }
 
@@ -412,6 +450,11 @@ function viewLesson(cfg, lessonId) {
   };
   document.addEventListener('keydown', onKey);
   cleanup = () => document.removeEventListener('keydown', onKey);
+  soundHook = (on) => {
+    if (!q?.type.startsWith('ear-') || !main.contains(earEl)) return;
+    renderEarStage();
+    if (on && phase === 'answer') playEar(q);
+  };
 
   next();
   $('#quit').focus();
@@ -524,6 +567,7 @@ function viewChords() {
 function renderPanel() {
   const panel = $('#ch-panel');
   audio.stopProgression();
+  soundHook = null;
   if (chordState.tab === 'find') renderFindPanel(panel);
   else if (chordState.tab === 'prog') renderProgressionPanel(panel);
   else renderIdentifyPanel(panel);
@@ -591,6 +635,7 @@ function renderProgressionPanel(panel) {
   }
 
   playBtn.addEventListener('click', () => (progState.playing ? stop() : start()));
+  soundHook = (on) => { if (!on && progState.playing) stop(); };
   $('#pg-chords').addEventListener('click', (e) => {
     const b = e.target.closest('.prog-chord');
     if (!b) return;
@@ -772,9 +817,9 @@ function viewProfile() {
   $('#settings').addEventListener('change', (e) => {
     const fd = new FormData(e.currentTarget);
     store.setSetting('notation', String(fd.get('notation')));
-    store.setSetting('sound', fd.get('sound') === 'on');
     store.setSetting('goal', Number(fd.get('goal')));
-    applySettings();
+    if (e.target.name === 'sound') setSoundEnabled(e.target.checked);
+    else applySettings();
     if (e.target.name === 'notation') viewProfile();
   });
   $('#install').addEventListener('click', async () => {
@@ -828,6 +873,7 @@ function setupOffline() {
 // ---------- Routeur ----------
 function router() {
   if (cleanup) { cleanup(); cleanup = null; }
+  soundHook = null;
   audio.stopProgression();
   const [name, arg] = location.hash.replace(/^#\/?/, '').split('/');
   const inLesson = name === 'lecon' || name === 'entrainement';
@@ -854,7 +900,19 @@ function router() {
   if (!inLesson) main.focus({ preventScroll: true });
 }
 
+// Bouton son (barre du haut et leçons) et raccourci M
+document.addEventListener('click', (e) => {
+  if (e.target.closest('.sound-toggle')) toggleSound();
+});
+document.addEventListener('keydown', (e) => {
+  if ((e.key !== 'm' && e.key !== 'M') || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  if (e.target.closest?.('input, select, textarea') || $('#dlg').open) return;
+  e.preventDefault();
+  toggleSound();
+});
+
 applySettings();
+syncSoundControls();
 updateStats();
 setupOffline();
 window.addEventListener('hashchange', router);

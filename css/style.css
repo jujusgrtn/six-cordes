@@ -105,8 +105,8 @@ a { color: var(--blue-dark); }
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
-  padding: .6rem 1rem;
+  gap: .5rem;
+  padding: .35rem .75rem .35rem 1rem;
   background: var(--surface);
   border-bottom: 2px solid var(--line);
 }
@@ -123,9 +123,8 @@ a { color: var(--blue-dark); }
 .brand-logo { width: 2rem; height: 2rem; fill: var(--green); }
 .brand-lines { fill: none; stroke: #ffffff; stroke-width: 1.4; stroke-linecap: round; }
 
-.stats { display: flex; gap: .75rem; }
+.stats { display: flex; align-items: center; gap: .5rem; }
 .stat { font-weight: 800; white-space: nowrap; }
-.stats { align-items: center; }
 .offline-badge {
   padding: .1rem .55rem;
   border-radius: 1rem;
@@ -270,6 +269,15 @@ main:focus { outline: none; }
 }
 .icon-btn svg { width: 1.75rem; height: 1.75rem; }
 .icon-btn:hover { background: var(--surface-2); }
+
+/* Bouton « couper le son » : une icône par état */
+.sound-toggle { flex: 0 0 auto; }
+.sound-toggle[aria-pressed="true"] { color: var(--red-dark); }
+.sound-toggle[aria-pressed="true"] .snd-on,
+.sound-toggle[aria-pressed="false"] .snd-off { display: none; }
+@media (prefers-color-scheme: dark) {
+  .sound-toggle[aria-pressed="true"] { color: #ff8f8f; }
+}
 
 /* ---------- Barres de progression ---------- */
 .bar {
@@ -669,6 +677,7 @@ body.in-lesson main { padding: 0; max-width: none; }
 
 /* ---------- Oreille ---------- */
 .notice { display: flex; flex-direction: column; gap: .5rem; align-items: flex-start; border-color: var(--amber); }
+.notice[hidden] { display: none; }
 .notice p { margin: 0; }
 
 .ear-stage {
@@ -762,6 +771,7 @@ dialog .btn-row { justify-content: flex-end; }
 
 /* ---------- Tablette ---------- */
 @media (min-width: 36em) {
+  .stats { gap: .75rem; }
   .checks { grid-template-columns: repeat(3, 1fr); }
   .row { grid-template-columns: repeat(3, 1fr); }
   .controls { grid-template-columns: repeat(2, 1fr); }

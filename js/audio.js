@@ -1,9 +1,24 @@
 // Son de corde pincée (synthèse Karplus-Strong), sans fichier audio.
 let ctx = null;
 let enabled = true;
+let master = null; // sortie commune : la déconnecter coupe aussi les notes qui résonnent encore
 const cache = new Map();
 
-export const setSound = (v) => { enabled = Boolean(v); };
+export function setSound(v) {
+  enabled = Boolean(v);
+  if (!enabled && master) {
+    master.disconnect();
+    master = null;
+  }
+}
+
+function output(c) {
+  if (!master) {
+    master = c.createGain();
+    master.connect(c.destination);
+  }
+  return master;
+}
 
 function audio() {
   if (!enabled) return null;
@@ -48,7 +63,7 @@ export function play(midi, when = 0, volume = 0.55) {
   src.buffer = pluckBuffer(c, midi);
   const g = c.createGain();
   g.gain.value = volume;
-  src.connect(g).connect(c.destination);
+  src.connect(g).connect(output(c));
   src.start(c.currentTime + when);
 }
 
@@ -66,7 +81,7 @@ function playAt(c, midi, time, volume) {
   src.buffer = pluckBuffer(c, midi);
   const g = c.createGain();
   g.gain.value = volume;
-  src.connect(g).connect(c.destination);
+  src.connect(g).connect(output(c));
   src.start(time);
 }
 

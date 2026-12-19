@@ -23,6 +23,10 @@
     </a>
     <div class="stats">
       <span class="offline-badge" id="offline-badge" hidden>Hors ligne</span>
+      <button type="button" class="icon-btn sound-toggle" id="sound-toggle" aria-pressed="false" aria-label="Couper le son">
+        <svg class="snd-on" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>
+        <svg class="snd-off" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 5V4L7 9zm13.6-.4L15.2 10l2 2-2 2 1.4 1.4 2-2 2 2 1.4-1.4-2-2 2-2-1.4-1.4-2 2z"/></svg>
+      </button>
       <span class="stat stat-streak" title="Jours de série"><span aria-hidden="true">🔥</span> <span id="stat-streak">0</span><span class="sr-only"> jours de série</span></span>
       <span class="stat stat-xp" title="Points d’expérience"><span aria-hidden="true">⚡</span> <span id="stat-xp">0</span> <abbr title="points d’expérience">XP</abbr></span>
     </div>
